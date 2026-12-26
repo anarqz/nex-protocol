@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 anarqz and contributors. Part of npln-protocol: https://github.com/anarqz/npln-protocol
+// Copyright (C) 2026 anarqz and contributors. Part of nex-protocol: https://github.com/anarqz/nex-protocol
 // Free software under the GNU AGPL v3 or later (LICENSE), with the terms in ADDITIONAL-TERMS.md.
 //! The calls this server answers.
 
@@ -8,7 +8,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use gateway::limits::{Bucket, TURN_BYTES_PER_SEC};
+use crate::limits::{Bucket, RELAY_BYTES_PER_SEC};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::flood;
@@ -650,7 +650,7 @@ impl Service {
                 stations: vec![public, local],
                 push: client.push.clone(),
                 relayed_from: None,
-                relayed: Bucket::new(TURN_BYTES_PER_SEC, TURN_BYTES_PER_SEC),
+                relayed: Bucket::new(RELAY_BYTES_PER_SEC, RELAY_BYTES_PER_SEC),
             },
         );
         state.readdress(pid);

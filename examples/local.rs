@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 anarqz and contributors. Part of npln-protocol: https://github.com/anarqz/npln-protocol
+// Copyright (C) 2026 anarqz and contributors. Part of nex-protocol: https://github.com/anarqz/nex-protocol
 // Free software under the GNU AGPL v3 or later (LICENSE), with the terms in ADDITIONAL-TERMS.md.
 //! A NEX server for games on this computer, which lets anyone in: for development only, so it listens on loopback.
 //!
-//!     cargo run -p nex --example local -- <access key> <cert.pem> <key.pem> [listen port] [port told to games]
+//!     cargo run --example local -- <access key> <cert.pem> <key.pem> [listen port] [port told to games]
 //!
 //! `NEX_RELAY` is the game's server id in hexadecimal, and starts the relay on UDP port 12525. `NEX_NAT_CHECK` names the addresses of the NAT check (default `127.0.0.1,127.0.0.2`), `RUST_LOG` the log level.
 

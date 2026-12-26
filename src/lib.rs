@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 anarqz and contributors. Part of npln-protocol: https://github.com/anarqz/npln-protocol
+// Copyright (C) 2026 anarqz and contributors. Part of nex-protocol: https://github.com/anarqz/nex-protocol
 // Free software under the GNU AGPL v3 or later (LICENSE), with the terms in ADDITIONAL-TERMS.md.
 //! A NEX 4 game server.
 //!
@@ -11,8 +11,8 @@
 //! - [`rooms`]: matchmaking rooms, their owner and host, and who is told what;
 //! - [`service`]: the calls themselves;
 //! - [`natcheck`]: the UDP servers a game asks what its NAT does;
+//! - [`flood`], [`limits`]: what one player, or one address, may ask;
 //! - [`relay`]: the way between players whose NATs do not let them meet;
-//! - [`seats`]: players with a seat at the game's seat server;
 //! - [`server`]: all of it listening ([`Server`]), or serving the connections a host program accepted ([`Hosted`]).
 //!
 //! Who may sign in is the caller's decision ([`Accounts`]); the crate has no default that lets everyone in. A game
@@ -22,6 +22,7 @@
 
 pub mod flood;
 pub mod kerberos;
+pub mod limits;
 pub mod natcheck;
 pub mod prudp;
 pub mod relay;
@@ -31,7 +32,6 @@ pub mod server;
 pub mod service;
 pub mod stream;
 pub mod types;
-pub mod seats;
 pub mod ws;
 
 pub use server::{Config, Framing, Handed, Hosted, Listen, Server};

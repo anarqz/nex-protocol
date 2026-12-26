@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 anarqz and contributors. Part of npln-protocol: https://github.com/anarqz/npln-protocol
+// Copyright (C) 2026 anarqz and contributors. Part of nex-protocol: https://github.com/anarqz/nex-protocol
 // Free software under the GNU AGPL v3 or later (LICENSE), with the terms in ADDITIONAL-TERMS.md.
-//! Flooding (Alex 2026-12-21), as the NPLN lobby tracks it (`lobby::limits::FLOOD`), for a NEX game: every call a player
+//! Flooding: every call a player
 //! makes in one bucket of 300, refilled at 10 calls/s. A player whose bucket stays empty for 30 s is flooding. A game's
 //! own NEX calls are a few a second at most.
 //!
