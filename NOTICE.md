@@ -3,13 +3,14 @@
 nex-protocol is free software under the **GNU Affero General Public License, version 3 or later** (`LICENSE`), with the
 additional terms in `ADDITIONAL-TERMS.md` (SPDX: `AGPL-3.0-or-later`). Copyright (C) 2026 anarqz and contributors.
 
-It was the crate `rust/nex` of NobodyPlaysLonelyNow (github.com/InfinityMP/NobodyPlaysLonelyNow) until December 2026, under the same
-license; its history came along. `src/limits.rs` is from `rust/gateway` there.
+It was the crate `rust/nex` of NobodyPlaysLonelyNow (github.com/InfinityMP/NobodyPlaysLonelyNow) until December 2026;
+its history came along. `src/limits.rs` is from `rust/gateway` there. Until the change to the AGPL (commit cee7a94 here) that code was under the
+GNU GPL, version 3 or later: those versions keep that license. Every contributor agreed to the change.
 
 | Component | Where | License |
 | --- | --- | --- |
 | NintendoClients (github.com/kinnay/NintendoClients), Copyright (c) 2017 Yannik Marchand: the NEX wire formats | `src`, written from its documentation and code | MIT |
-| Rust crates (tokio, rustls, rand and others) | the dependencies | MIT and/or Apache-2.0 or ISC (each crate's own license; `Cargo.lock` lists them) |
+| Rust crates (tokio, rustls, rand and others) | the dependencies | MIT, Apache-2.0 and others (each crate's own license; `Cargo.lock` lists them) |
 
 ## NintendoClients
 

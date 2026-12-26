@@ -36,6 +36,7 @@ server.run().await;
 
 Friends, names and searches are more methods of the same trait. `nex::Extension` answers calls that this library doesn't, for a game that
 makes some of its own. What a game needs besides (its access key, its server id) is in `nex::Config`.
+Players who flood the server with calls are only logged; `NEX_FLOOD=enforce` in the environment kicks them, and `off` doesn't count.
 
 `examples/local.rs` is a whole server for games on your own computer. It lets anyone in, so it listens on loopback only:
 

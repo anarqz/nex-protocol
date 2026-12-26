@@ -6,8 +6,6 @@ edition = "2021"
 license = "AGPL-3.0-or-later"
 repository = "https://github.com/anarqz/nex-protocol"
 
-# Players then talk to each other directly (Pia), or through the relay when their NATs do not let them.
-
 [dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
