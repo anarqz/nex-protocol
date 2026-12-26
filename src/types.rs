@@ -274,11 +274,16 @@ impl SearchCriteria {
         c.exclude_system_password = r.bool()?;
         c.refer_gid = r.u32()?;
         c.codeword = r.string()?;
-        if !r.is_empty() {
-            let (_, mut range) = r.structure()?;
-            c.result_range = Some((range.u32()?, range.u32()?));
-        }
+        c.result_range = Self::read_range(&mut r);
         Ok(c)
+    }
+
+    /// The range at the end of a search. Anything else there, or nothing, is no range and never fails the search: one
+    /// that matches players has no use for it.
+    fn read_range(r: &mut Reader<'_>) -> Option<(u32, u32)> {
+        let (version, mut range) = r.structure().ok()?;
+        let found = (range.u32().ok()?, range.u32().ok()?);
+        (version == 0 && range.is_empty() && r.is_empty()).then_some(found)
     }
 }
 

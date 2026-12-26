@@ -688,6 +688,13 @@ fn unanswered(protocol: u16, method: u32, body: &[u8]) -> Answer {
     Err(Error::NOT_IMPLEMENTED)
 }
 
+/// Whether a call 55 or 56 is about a tournament (UpdateSimpleSearchObject: an id, then a structure;
+/// DeleteSimpleSearchObject: an id). Games with tournaments have those there, and their room codes at 68 and 69.
+fn about_a_tournament(method: u32, body: &[u8]) -> bool {
+    let mut r = Reader::new(body);
+    r.u32().is_ok() && (method == 56 || r.structure().is_ok()) && r.is_empty()
+}
+
 /// The calls of a registered player.
 fn call(
     accounts: &dyn Accounts,
@@ -821,6 +828,7 @@ fn call(
 
         // ---- a code that names a room: asked by a player in it, and told back by whoever was given it ----
         // Games number these two calls 68 and 69, or 55 and 56; one asking with a code may add 8 bytes to it.
+        (MATCHMAKE_EXTENSION, 55 | 56) if about_a_tournament(method, body) => return Err(NOT_OURS),
         (MATCHMAKE_EXTENSION, 55 | 68) => {
             let code = state.rooms.code(r.u32()?, pid)?;
             w.structure(0, |w| {
@@ -1402,6 +1410,112 @@ mod tests {
         service.plays_on(99, 1234); // nobody
         service.disconnected(&ana);
         service.plays_on(7, 1234);
+    }
+
+    /// AutoMatchmakeWithParam_Postpone with the values a game sent for a worldwide race, and `end` in place of the range
+    /// after its search's codeword.
+    fn a_worldwide_race(end: &[u8]) -> Vec<u8> {
+        let session = MatchmakeSession {
+            min_participants: 2,
+            max_participants: 12,
+            participation_policy: 95,
+            flags: 2576,
+            game_mode: 1,
+            attribs: vec![0, 1000, 269_553_958, 0, 6400, 0],
+            open_participation: true,
+            matchmake_system: 1,
+            progress_score: 100,
+            ..Default::default()
+        };
+        let mut w = Writer::new();
+        w.structure(0, |w| {
+            session.write(w);
+            w.u32(0); // nobody to bring along
+            w.u32(0);
+            w.u32(0);
+            w.string("");
+            w.u16(1);
+            w.list(&[()], |w, _| {
+                w.structure(0, |w| {
+                    w.list(&["0", "1000", "269553958", "0", "6400", ""], |w, a| w.string(a));
+                    for text in ["1", "2", "12", "1"] {
+                        w.string(text);
+                    }
+                    w.bytes(&[1, 1, 1]);
+                    w.u32(4);
+                    w.u16(1);
+                    w.structure(0, |w| w.u32(0));
+                    w.bytes(&[1, 1]);
+                    w.u32(0);
+                    w.string("");
+                    w.bytes(end);
+                })
+            });
+            w.u32(0); // no rooms named
+            w.structure(0, |w| w.u32(0)); // nobody blocked
+        });
+        w.finish()
+    }
+
+    /// `version`, then a buffer of these numbers.
+    fn numbers(version: u8, numbers: &[u32]) -> Vec<u8> {
+        let mut w = Writer::new();
+        w.structure(version, |w| numbers.iter().for_each(|n| w.u32(*n)));
+        w.finish()
+    }
+
+    #[test]
+    fn a_search_finds_its_room_whatever_follows_the_codeword() {
+        let range = |end: &[u8]| {
+            let body = a_worldwide_race(end);
+            AutoMatchmake::read(&mut Reader::new(&body)).unwrap().criteria[0].result_range
+        };
+        assert_eq!(range(&numbers(0, &[0, 16])), Some((0, 16)), "as the game sends it");
+
+        let mut ends = vec![
+            Vec::new(),
+            numbers(0, &[0, 16]),
+            [0u32, 16].iter().flat_map(|n| n.to_le_bytes()).collect(), // a range without its header
+            numbers(0, &[]),
+            numbers(0, &[0]),
+            numbers(0, &[0, 16, 0]),
+            numbers(1, &[0, 16]),
+            [numbers(0, &[0, 16]), vec![0]].concat(),
+        ];
+        ends.extend((1..40).flat_map(|n| [vec![0; n], vec![0xff; n], (0..n as u8).collect()]));
+        let whole = numbers(0, &[0, 16]);
+        ends.extend((1..whole.len()).map(|n| whole[..n].to_vec()));
+
+        let service = Service::new(Box::new(Vouched), "10.99.0.1", 60001, None, None, Vec::new())
+            .with_flood(flood::Mode::Off);
+        let ana = registered(&service, 7, "10.99.0.2:50000", admitted("ana", b""));
+        let bia = registered(&service, 8, "10.99.0.3:50000", admitted("bia", b""));
+        let search = |client: &Client, end: &[u8]| {
+            let answer = service.call(client, MATCHMAKE_EXTENSION, 40, &a_worldwide_race(end)).unwrap();
+            MatchmakeSession::read(&mut Reader::new(&answer.unwrap_or_else(|e| panic!("{end:02x?}: {e:?}")))).unwrap()
+        };
+        let room = search(&ana, &numbers(0, &[0, 16])).id;
+        for end in &ends {
+            assert_eq!(range(end), (*end == whole).then_some((0, 16)), "{end:02x?}");
+            let found = search(&bia, end);
+            assert_eq!((found.id, found.num_participants), (room, 2), "{end:02x?}");
+        }
+    }
+
+    #[test]
+    fn tournament_calls_are_not_taken_for_room_codes() {
+        let service = Service::new(Box::new(Vouched), "10.99.0.1", 60001, None, None, Vec::new());
+        let ana = registered(&service, 7, "10.99.0.2:50000", admitted("ana", b""));
+        let want = AutoMatchmake {
+            session: MatchmakeSession { max_participants: 4, open_participation: true, ..Default::default() },
+            ..Default::default()
+        };
+        let id = service.state().rooms.create(7, want, &mut Vec::new()).unwrap().id.to_le_bytes();
+        let update = [id.to_vec(), numbers(1, &[1, 2, 3])].concat();
+        for (method, body) in [(55, &update[..]), (56, &id[..])] {
+            assert_eq!(service.call(&ana, MATCHMAKE_EXTENSION, method, body), Some(Err(Error::NOT_IMPLEMENTED)));
+        }
+        assert!(service.call(&ana, MATCHMAKE_EXTENSION, 55, &id).unwrap().is_ok(), "a room's code");
     }
 
     #[test]
