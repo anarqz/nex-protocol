@@ -85,6 +85,13 @@ pub trait Accounts: Send + Sync + 'static {
     fn name(&self, _pid: u64) -> Option<String> {
         None
     }
+
+    /// The partition of a player who signed in with a token ([`Accounts::sign_in`]), as the token says: it meets only
+    /// players of the same one ([`Admitted::partition`]). A player the host program vouched for is in its
+    /// [`Admitted`]'s instead. Empty: the one of everybody whose token says none.
+    fn partition(&self, _pid: u64) -> Vec<u8> {
+        Vec::new()
+    }
 }
 
 /// What a game's name check ([`NameCheck`]) makes of what a player's game uploaded for others to show it with.
@@ -620,11 +627,16 @@ impl Service {
             return Err(Error::INVALID_ARGUMENT); // stations are IPv4
         };
         let address = self.public_ip.unwrap_or(ip);
+        // Who it may meet: as the host program said, or else as its token did.
+        let partition = match &client.admitted {
+            Some(who) => who.partition.clone(),
+            None => self.accounts.partition(pid),
+        };
 
         let mut state = self.state();
         let mut events = Vec::new();
         state.rooms.leave_all(pid, &mut events); // an older connection's
-        state.rooms.place(pid, client.admitted.as_ref().map_or(&[][..], |a| &a.partition));
+        state.rooms.place(pid, &partition);
         state.last_connection = state.last_connection.wrapping_add(1).max(1);
         let connection_id = state.last_connection;
         local.set("PID", pid);
@@ -1554,6 +1566,51 @@ mod tests {
         let one = service.state().rooms.matchmake(7, want(), &mut Vec::new()).unwrap().id;
         let two = service.state().rooms.matchmake(8, want(), &mut Vec::new()).unwrap().id;
         assert_ne!(one, two);
+    }
+
+    /// Players 1 and 2 signed in with tokens of pack "a", 3 with one of pack "b", 4 and 5 with tokens of none.
+    struct Packs;
+
+    impl Accounts for Packs {
+        fn sign_in(&self, _: IpAddr, _: &str, _: &str) -> Option<u64> {
+            None
+        }
+        fn may_play(&self, _: u64) -> bool {
+            true
+        }
+        fn admit(&self, _: IpAddr, _: &Admitted) -> Option<u64> {
+            Some(6)
+        }
+        fn partition(&self, pid: u64) -> Vec<u8> {
+            match pid {
+                1 | 2 => b"a".to_vec(),
+                3 | 6 => b"b".to_vec(),
+                _ => Vec::new(),
+            }
+        }
+    }
+
+    #[test]
+    fn players_signed_in_by_token_meet_only_those_their_tokens_put_with_them() {
+        let service = Service::new(Box::new(Packs), "10.99.0.1", 60001, None, None, Vec::new());
+        for pid in 1..=5 {
+            registered(&service, pid, &format!("10.99.0.{}:50000", pid + 1), None);
+        }
+        let want = || AutoMatchmake {
+            session: MatchmakeSession { max_participants: 8, open_participation: true, ..Default::default() },
+            ..Default::default()
+        };
+        let room = |pid| service.state().rooms.matchmake(pid, want(), &mut Vec::new()).unwrap().id;
+        let (a, b, none) = (room(1), room(3), room(4));
+        assert!(a != b && b != none && a != none);
+        assert_eq!((room(2), room(5)), (a, none), "the same pack, and no pack");
+        for (pid, other) in [(3, a), (4, a), (1, b), (1, none), (3, none)] {
+            assert_eq!(service.state().rooms.seen(other, pid, |_| true).map(|_| ()), Err(Error::SESSION_VOID), "{pid}");
+        }
+
+        // A player the host program vouched for is in the partition it said, whatever its token would say.
+        registered(&service, 6, "10.99.0.8:50000", admitted("six", b""));
+        assert_eq!(room(6), none);
     }
 
     /// A name check as a game's rules make one: an upload shows the name it starts with, up to a 0. The fixed one has
