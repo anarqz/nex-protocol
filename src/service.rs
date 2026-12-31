@@ -145,7 +145,8 @@ pub struct Context {
 }
 
 /// The calls a game answers itself: those of protocols this crate does not speak (DataStore, say), and those it leaves
-/// to the game. Only a registered player's calls come here, and only those this crate does not answer.
+/// to the game. Only a registered player's calls come here, and only those this crate does not answer. Its settings
+/// (Utility GetIntegerSettings and GetStringSettings) are the game's to answer too: with `None` it gets an empty list.
 pub trait Extension: Send + Sync + 'static {
     /// `None`: not the game's either; the call is refused as not implemented.
     fn call(&self, cx: &Context, protocol: u16, method: u32, body: &[u8]) -> Option<Outcome>;
@@ -481,7 +482,7 @@ impl Service {
             return Some(answer);
         }
         let Some(extension) = &self.extension else {
-            return Some(unanswered(protocol, method, body));
+            return Some(not_the_games(protocol, method, body));
         };
         let room = state.rooms.of(pid).map(|s| s.id);
         let cx = Context { pid, room: room.map(|id| (id, state.rooms.players(id))) };
@@ -491,7 +492,7 @@ impl Service {
             Some(Outcome::Reply(answer)) => Some(Ok(answer)),
             Some(Outcome::Error(e)) => Some(Err(e)),
             Some(Outcome::Silent) => None,
-            None => Some(unanswered(protocol, method, body)),
+            None => Some(not_the_games(protocol, method, body)),
         }
     }
 
@@ -694,6 +695,14 @@ fn now_secs() -> f64 {
 /// What [`call`] says of a call it does not know, for the game's [`Extension`] to have. Nothing it knows answers so.
 const NOT_OURS: Error = Error::NOT_IMPLEMENTED;
 
+/// The answer to a call that is neither this crate's nor the game's.
+fn not_the_games(protocol: u16, method: u32, body: &[u8]) -> Answer {
+    match (protocol, method) {
+        (UTILITY, 7 | 8) => Ok(vec![0; 4]), // GetIntegerSettings, GetStringSettings: none
+        _ => unanswered(protocol, method, body),
+    }
+}
+
 fn unanswered(protocol: u16, method: u32, body: &[u8]) -> Answer {
     tracing::warn!(protocol, method, "a call this server does not answer");
     tracing::debug!(protocol, method, body = ?&body[..body.len().min(256)], "its arguments");
@@ -834,7 +843,7 @@ fn call(
         }
 
         // ---- what a game only asks in passing ---------------------------------------------------
-        (UTILITY, 7 | 8) => w.u32(0), // GetIntegerSettings, GetStringSettings: none
+        (UTILITY, 7 | 8) => return Err(NOT_OURS), // GetIntegerSettings, GetStringSettings: the game's, if it has any
         (RANKING, 18) => w.u32(0),    // GetCompetitionInfo: none
         (MATCHMAKE_EXTENSION, 65) => w.u32(0), // GetFavoriteCompetition: none
 
@@ -1167,7 +1176,7 @@ mod tests {
     struct Store;
 
     impl Extension for Store {
-        fn call(&self, cx: &Context, protocol: u16, method: u32, _: &[u8]) -> Option<Outcome> {
+        fn call(&self, cx: &Context, protocol: u16, method: u32, body: &[u8]) -> Option<Outcome> {
             match (protocol, method) {
                 (115, 1) => {
                     let mut w = Writer::new();
@@ -1177,6 +1186,7 @@ mod tests {
                 }
                 (115, 2) => Some(Outcome::Silent),
                 (115, 3) => Some(Outcome::Error(Error::PERMISSION_DENIED)),
+                (UTILITY, 7) if body == [1] => Some(Outcome::Reply(vec![9])),
                 _ => None,
             }
         }
@@ -1230,6 +1240,7 @@ mod tests {
         let service = Service::new(Box::new(Vouched), "10.99.0.1", 60001, None, None, Vec::new());
         let ana = registered(&service, 7, "10.99.0.2:50000", admitted("ana", b""));
         assert_eq!(service.call(&ana, 115, 1, &[]), Some(Err(Error::NOT_IMPLEMENTED)), "no extension");
+        assert_eq!(service.call(&ana, UTILITY, 7, &[1]), Some(Ok(vec![0; 4])), "no settings");
 
         let service = service.with_extension(Box::new(Store));
         let ana = registered(&service, 7, "10.99.0.2:50000", admitted("ana", b""));
@@ -1249,8 +1260,10 @@ mod tests {
         assert_eq!(service.call(&ana, 115, 2, &[]), None, "no answer at all");
         assert_eq!(service.call(&ana, 115, 3, &[]), Some(Err(Error::PERMISSION_DENIED)));
         assert_eq!(service.call(&ana, 115, 4, &[]), Some(Err(Error::NOT_IMPLEMENTED)), "not the game's either");
-        // What this crate answers never reaches the game.
-        assert_eq!(service.call(&ana, UTILITY, 7, &[]), Some(Ok(vec![0, 0, 0, 0])));
+        // The settings are its own, or none.
+        assert_eq!(service.call(&ana, UTILITY, 7, &[1]), Some(Ok(vec![9])));
+        assert_eq!(service.call(&ana, UTILITY, 7, &[2]), Some(Ok(vec![0; 4])));
+        assert_eq!(service.call(&ana, UTILITY, 8, &[]), Some(Ok(vec![0; 4])));
         // Nor does a connection that is not the player's.
         let (push, _) = tokio::sync::mpsc::unbounded_channel();
         let stale = Client { link: 99, peer: ana.peer, pid: Some(7), push, admitted: None };
